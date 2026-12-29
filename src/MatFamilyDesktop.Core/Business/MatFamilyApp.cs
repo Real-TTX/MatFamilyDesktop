@@ -1,0 +1,90 @@
+using MatFamilyDesktop.Core.Infrastructure;
+using MatFamilyDesktop.Core.Models;
+using MatFamilyDesktop.Core.Server;
+
+namespace MatFamilyDesktop.Core.Business;
+
+/// <summary>Everything one running MatFamily shares: its files, its connection and its log.</summary>
+public sealed class MatFamilyApp : IDisposable
+{
+    private readonly ILoggerFactory _logs;
+    private readonly TokenStore _tokens;
+    private readonly HttpClient _http;
+    private string? _token;
+
+    public MatFamilyApp(AppPaths paths, string version, HttpMessageHandler? handler = null, TimeProvider? time = null)
+    {
+        (Paths, Version, Time) = (paths, version, time ?? TimeProvider.System);
+        _logs = LoggerFactory.Create(logging => logging.AddProvider(new FileLog(paths.LogFolder)));
+        _tokens = new TokenStore(paths);
+        _token = _tokens.Read();
+        // Whoever asks sets the limits: the line for the changes stays open.
+        _http = new HttpClient(handler ?? new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), ConnectTimeout = TimeSpan.FromSeconds(15), UseCookies = false }) { Timeout = Timeout.InfiniteTimeSpan };
+        Settings = new JsonFile<AppSettings>(paths.SettingsFile);
+        Kept = new KeptAnswers(Path.Combine(paths.DataFolder, "kept"));
+        Family = new Family(this);
+    }
+
+    /// <summary>What people call this computer; MATFAMILY_COMPUTER_NAME gives it another one, for example for pictures.</summary>
+    public static string ComputerName { get; } = Environment.GetEnvironmentVariable("MATFAMILY_COMPUTER_NAME") is { Length: > 0 } name ? name : Environment.MachineName.Split('.')[0];
+
+    public AppPaths Paths { get; }
+    public string Version { get; }
+    public TimeProvider Time { get; }
+    public JsonFile<AppSettings> Settings { get; }
+    public KeptAnswers Kept { get; }
+    public Family Family { get; }
+
+    public bool IsConnected => Settings.Read().Server.Length > 0 && _token is not null;
+
+    public ILogger<T> LogFor<T>() => _logs.CreateLogger<T>();
+
+    internal FamilyClient Client() => Settings.Read().Server is { Length: > 0 } server && _token is { } token
+        ? new FamilyClient(_http, server, token) : throw new NotConnectedException();
+
+    /// <summary>Connects this computer: <paramref name="show"/> gets the address to open and the code to compare, then the person decides in the browser.</summary>
+    public async Task ConnectAsync(string server, Action<DeviceStart> show, CancellationToken cancellationToken)
+    {
+        server = FamilyClient.Normalize(server);
+        var client = new FamilyClient(_http, server, null);
+        var start = await client.StartAsync(ComputerName, cancellationToken);
+        show(start);
+        DeviceKey? key;
+        while ((key = await client.PollAsync(start.DeviceCode, cancellationToken)) is null) await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, start.Interval)), Time, cancellationToken);
+        var me = await new FamilyClient(_http, server, key.Token).SendAsync<Me>(HttpMethod.Get, "me", null, cancellationToken);
+        await Family.StopAsync();
+        // Another person or another server: nothing of the one before may show up.
+        var before = Settings.Read();
+        if (before.Server != server || before.Account != me.Person.Email)
+        {
+            Kept.Clear();
+            Settings.Update(settings => settings with { Circle = 0 });
+        }
+        _tokens.Save(key.Token);
+        _token = key.Token;
+        Settings.Update(settings => settings with { Server = server, Account = me.Person.Email, AccountName = me.Person.Name });
+        Family.Start();
+    }
+
+    /// <summary>The data stay at the server. Without a connection the key is forgotten here all the same.</summary>
+    public async Task DisconnectAsync(CancellationToken cancellationToken)
+    {
+        await Family.StopAsync();
+        try { await Client().SignOutAsync(cancellationToken); }
+        catch (Exception exception) when (exception is HttpRequestException or FamilyException or NotConnectedException) { LogFor<MatFamilyApp>().LogWarning("MatFamily was not told about the disconnecting: {Reason}", exception.Message); }
+        _tokens.Delete();
+        _token = null;
+        Kept.Clear();
+        Settings.Update(settings => settings with { Server = "", Account = "", AccountName = "", Circle = 0 });
+        Family.Start();
+    }
+
+    public void Dispose()
+    {
+        Family.Dispose();
+        _http.Dispose();
+        _logs.Dispose();
+    }
+}
+
+public sealed class NotConnectedException() : Exception(T("Dieser Computer ist mit keinem MatFamily verbunden.", "This computer is not connected to a MatFamily."));
