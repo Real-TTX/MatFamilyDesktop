@@ -114,18 +114,18 @@ internal sealed class ListsPage : Page
         else column.Children.AddRange(open.Select(Line));
         if (done.Count > 0)
         {
-            var toggle = new Button { Padding = new Thickness(10, 4), Margin = new Thickness(0, 14, 0, 2), Content = new MatIconLabel { Icon = _showsDone ? "chevron-down" : "chevron-right", Text = F("Erledigt ({0})", "Done ({0})", done.Count) } }.Themed("MatButton.Ghost");
+            var toggle = new Button { Padding = new Thickness(10, 4), Content = new MatIconLabel { Icon = _showsDone ? "chevron-down" : "chevron-right", Text = F("Erledigt ({0})", "Done ({0})", done.Count) } }.Themed("MatButton.Ghost");
             toggle.Click += (_, _) =>
             {
                 _showsDone = !_showsDone;
                 Show(detail);
             };
-            var head = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), Children = { toggle } };
+            // In a narrow window the second button goes below the first.
+            var head = new WrapPanel { Margin = new Thickness(0, 14, 0, 2), ItemSpacing = 8, LineSpacing = 4, Children = { toggle } };
             if (Circle.CanEdit)
             {
                 var clear = Ui.Button("broom", T("Erledigtes entfernen", "Remove what is done"), Clear).Themed("MatButton.Ghost");
-                clear.Margin = new Thickness(0, 14, 0, 2);
-                head.Children.Add(clear.Cell(0, 2));
+                head.Children.Add(clear);
             }
             column.Children.Add(head);
             if (_showsDone) column.Children.AddRange(done.Select(Line));
