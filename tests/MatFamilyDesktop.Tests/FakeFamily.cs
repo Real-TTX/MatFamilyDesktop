@@ -23,6 +23,10 @@ internal sealed class FakeFamily : HttpMessageHandler
 
     public bool IsAway { get; set; }
     public bool IsSignedOut { get; set; }
+    /// <summary>False: a MatCloud from before MatFamily.</summary>
+    public bool KnowsMatFamily { get; set; } = true;
+    /// <summary>The person says no in the browser.</summary>
+    public bool IsDenied { get; set; }
     /// <summary>The next change is refused with this sentence at this field.</summary>
     public (string Field, string Message)? Refuses { get; set; }
 
@@ -88,12 +92,14 @@ internal sealed class FakeFamily : HttpMessageHandler
     {
         var body = request.Content is null ? "" : Encoding.UTF8.GetString(await request.Content.ReadAsByteArrayAsync(cancellationToken));
         var url = request.RequestUri!;
-        var path = url.AbsolutePath["/api/apps/v1/".Length..];
+        var isCloud = url.AbsolutePath.StartsWith("/api/v1/", StringComparison.Ordinal);
+        if (isCloud && !request.Headers.Contains("X-MatCloud-Protocol")) return Problem(HttpStatusCode.BadRequest, "protocol", "");
+        var path = url.AbsolutePath[(url.AbsolutePath.StartsWith("/api/v1/family/", StringComparison.Ordinal) ? "/api/v1/family/" : isCloud ? "/api/v1/" : "/api/apps/v1/").Length..];
         lock (_gate)
         {
             _asked.Add((request.Method.Method, path + url.Query, body));
             if (IsAway) throw new HttpRequestException("away");
-            if (IsSignedOut && !path.StartsWith("device/", StringComparison.Ordinal)) return Problem(HttpStatusCode.Unauthorized, "unauthorized", "Bitte melde dich an.");
+            if (IsSignedOut && !path.StartsWith("device", StringComparison.Ordinal)) return Problem(HttpStatusCode.Unauthorized, "unauthorized", "Bitte melde dich an.");
             if (request.Method != HttpMethod.Get && Refuses is { } refusal && path.StartsWith("circles", StringComparison.Ordinal))
             {
                 Refuses = null;
@@ -115,6 +121,12 @@ internal sealed class FakeFamily : HttpMessageHandler
     {
         ("POST", ["device", "start"]) => Json(new { deviceCode = "code-1", userCode = "BERG-2026", verificationUrl = Address + "/Device?code=BERG-2026", interval = 1, expiresIn = 600 }),
         ("POST", ["device", "poll"]) => _isConfirmed ? Json(new { token = "mfa_test", accountName = "Anna Berg" }) : Problem(HttpStatusCode.PreconditionRequired, "authorization_pending", ""),
+        // The sign-in of MatCloud, whose app MatFamily is.
+        ("POST", ["devices", "link"]) when !KnowsMatFamily || Text(input, "app") != "family" => new HttpResponseMessage(HttpStatusCode.UnprocessableEntity) { Content = new StringContent("""{"message":"Diese Anwendung gibt es nicht.","field":"app"}""", Encoding.UTF8, "application/json") },
+        ("POST", ["devices", "link"]) => Json(new { code = "BERG-2026", verificationUrl = Address + "/link?code=BERG-2026", pollToken = "poll-1", expiresInSeconds = 600, intervalSeconds = 1 }),
+        ("POST", ["devices", "link", "poll"]) when IsDenied => Json(new { state = "Denied" }),
+        ("POST", ["devices", "link", "poll"]) => _isConfirmed ? Json(new { state = "Approved", login = new { token = "mct_test", deviceId = 7, account = new { userName = "anna@example.com", displayName = "Anna Berg" } } }) : Json(new { state = "Pending" }),
+        ("POST", ["devices", "logout"]) => new HttpResponseMessage(HttpStatusCode.NoContent),
         ("POST", ["device", "logout"]) => new HttpResponseMessage(HttpStatusCode.NoContent),
         ("GET", ["me"]) => Json(new Me(new Person(7, "Anna Berg", "anna@example.com", "de", "Europe/Berlin"), [.. Circles.Select(circle => new CircleEntry(circle.Id, circle.Name, circle.Color, circle.Role, circle.Members.Count))], Circles.FirstOrDefault()?.Id,
             ["#b0506e", "#c2362b", "#b45309", "#2e7d4f", "#0f7a80", "#1d6fb8", "#7a4fc0", "#a13d9c"], [new Aisle(1, "Obst & Gemüse"), new Aisle(2, "Bäcker"), new Aisle(3, "Kühlregal"), new Aisle(5, "Vorräte")], ["calendar", "lists", "recipes", "board", "live"])),

@@ -193,6 +193,9 @@ public sealed class WindowTests
             await Shot(window, "00-connect");
             string? opened = null;
             ConnectPage.OpenBrowser = address => opened = address;
+            Assert.Equal(Core.Server.FamilyClient.CloudAddress, page.Address);
+            page.Host = Core.Models.FamilyHost.Own;
+            Assert.Empty(page.Address);
             page.Address = "family.example.com";
             page.Connect();
             await Until(() => opened is not null);

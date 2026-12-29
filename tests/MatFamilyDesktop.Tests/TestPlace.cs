@@ -1,5 +1,6 @@
 using MatFamilyDesktop.Core.Business;
 using MatFamilyDesktop.Core.Infrastructure;
+using MatFamilyDesktop.Core.Models;
 
 namespace MatFamilyDesktop.Tests;
 
@@ -17,7 +18,7 @@ internal sealed class TestPlace : IDisposable
     {
         var app = Start();
         Server.Confirm();
-        await app.ConnectAsync("family.example.com", _ => { }, default);
+        await app.ConnectAsync("family.example.com", FamilyHost.Own, _ => { }, default);
         await Until(() => app.Family.State == FamilyState.Connected && app.Family.Circle is not null);
         return app;
     }

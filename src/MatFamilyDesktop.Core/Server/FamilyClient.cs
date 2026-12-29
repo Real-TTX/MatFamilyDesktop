@@ -21,13 +21,18 @@ public sealed class FamilyException(string code, string message, HttpStatusCode 
     public bool IsMissing => status == HttpStatusCode.NotFound;
 }
 
-/// <summary>The API of MatFamily for apps (/api/apps/v1, docs/APP-API.md there).</summary>
-public sealed class FamilyClient(HttpClient http, string server, string? token)
+/// <summary>The API of MatFamily for apps (docs/APP-API.md there): the same calls at a MatFamily of its own and in MatCloud, only their address and the sign-in differ.</summary>
+public sealed class FamilyClient(HttpClient http, string server, FamilyHost host, string? token)
 {
+    /// <summary>The address of MatCloud.</summary>
+    public const string CloudAddress = "https://matcloud.info";
     /// <summary>This program as MatFamily knows it.</summary>
     public const string Name = "matfamily-desktop";
-    private const string Base = "/api/apps/v1/";
+    /// <summary>MatFamily as MatCloud knows it.</summary>
+    private const string CloudApp = "family";
+    private const string CloudDevices = "/api/v1/devices/";
     private readonly string _server = Normalize(server);
+    private readonly string _base = host == FamilyHost.Cloud ? "/api/v1/family/" : "/api/apps/v1/";
 
     public static JsonSerializerOptions Json { get; } = new(JsonSerializerDefaults.Web) { Converters = { new ClockConverter(), new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) } };
 
@@ -40,16 +45,40 @@ public sealed class FamilyClient(HttpClient http, string server, string? token)
             ? url.GetLeftPart(UriPartial.Path).TrimEnd('/') : throw new ArgumentException(T("Das ist keine gültige Adresse.", "This is not a valid address."), nameof(address));
     }
 
-    public Task<DeviceStart> StartAsync(string deviceName, CancellationToken cancellationToken) => SendAsync<DeviceStart>(HttpMethod.Post, "device/start", new { client = Name, deviceName }, cancellationToken);
+    public async Task<DeviceStart> StartAsync(string deviceName, string version, CancellationToken cancellationToken)
+    {
+        if (host == FamilyHost.Own) return await SendAsync<DeviceStart>(HttpMethod.Post, "device/start", new { client = Name, deviceName }, cancellationToken);
+        var platform = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "macos" : "linux";
+        try
+        {
+            var link = await SendAsync<CloudLink>(HttpMethod.Post, CloudDevices + "link", new { deviceName, platform, appVersion = version, app = CloudApp }, cancellationToken);
+            return new DeviceStart(link.PollToken, link.Code, link.VerificationUrl, link.IntervalSeconds, link.ExpiresInSeconds);
+        }
+        catch (FamilyException exception) when (exception.Field == "app")
+        {
+            throw new FamilyException("app", T("Dieses MatCloud kennt MatFamily noch nicht. Es braucht ein Update.", "This MatCloud does not know MatFamily yet. It needs an update."), HttpStatusCode.UnprocessableEntity);
+        }
+    }
 
     /// <returns>Null as long as nobody has said yes.</returns>
     public async Task<DeviceKey?> PollAsync(string deviceCode, CancellationToken cancellationToken)
     {
+        if (host == FamilyHost.Cloud)
+        {
+            var poll = await SendAsync<CloudPoll>(HttpMethod.Post, CloudDevices + "link/poll", new { pollToken = deviceCode }, cancellationToken);
+            return poll.State switch
+            {
+                CloudLinkState.Approved when poll.Login is { } login => new DeviceKey(login.Token, login.Account.DisplayName),
+                CloudLinkState.Denied => throw new FamilyException("access_denied", T("Die Anmeldung wurde im Browser abgelehnt.", "The sign-in was refused in the browser."), HttpStatusCode.Forbidden),
+                CloudLinkState.Expired => throw new FamilyException("expired_token", T("Der Code ist abgelaufen. Versuche es noch einmal.", "The code has expired. Try again."), HttpStatusCode.Forbidden),
+                _ => null
+            };
+        }
         try { return await SendAsync<DeviceKey>(HttpMethod.Post, "device/poll", new { deviceCode }, cancellationToken); }
         catch (FamilyException exception) when (exception.Code == "authorization_pending") { return null; }
     }
 
-    public Task SignOutAsync(CancellationToken cancellationToken) => SendAsync(HttpMethod.Post, "device/logout", null, cancellationToken);
+    public Task SignOutAsync(CancellationToken cancellationToken) => SendAsync(HttpMethod.Post, host == FamilyHost.Cloud ? CloudDevices + "logout" : "device/logout", null, cancellationToken);
 
     /// <summary>The answer as it came: what is shown is also kept for the next start and for the time without a connection.</summary>
     public async Task<byte[]> GetAsync(string path, CancellationToken cancellationToken)
@@ -99,9 +128,11 @@ public sealed class FamilyClient(HttpClient http, string server, string? token)
         }
     }
 
+    /// <param name="path">One that begins with a slash belongs to MatCloud itself, not to MatFamily in it.</param>
     private HttpRequestMessage Request(HttpMethod method, string path)
     {
-        var request = new HttpRequestMessage(method, _server + Base + path);
+        var request = new HttpRequestMessage(method, _server + (path.StartsWith('/') ? path : _base + path));
+        if (host == FamilyHost.Cloud) request.Headers.Add("X-MatCloud-Protocol", "1");
         if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.AcceptLanguage.ParseAdd(T("de", "en"));
         return request;
@@ -127,13 +158,26 @@ public sealed class FamilyClient(HttpClient http, string server, string? token)
         try
         {
             var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Json, cancellationToken);
-            return new FamilyException(problem.GetProperty("error").GetString() ?? "", problem.GetProperty("message").GetString() ?? "", response.StatusCode, problem.TryGetProperty("field", out var field) ? field.GetString() : null);
+            return new FamilyException(problem.TryGetProperty("error", out var code) ? code.GetString() ?? "" : "", problem.GetProperty("message").GetString() ?? "", response.StatusCode, problem.TryGetProperty("field", out var field) ? field.GetString() : null);
         }
         catch (Exception exception) when (exception is JsonException or KeyNotFoundException or InvalidOperationException or NotSupportedException) { return NotMatFamily(response.StatusCode); }
     }
 
     private static FamilyException NotMatFamily(HttpStatusCode status) =>
         new("unknown", T($"Unter dieser Adresse antwortet kein MatFamily (HTTP {(int)status}).", $"No MatFamily answers at this address (HTTP {(int)status})."), status == HttpStatusCode.Unauthorized ? HttpStatusCode.Forbidden : status);
+
+    private enum CloudLinkState
+    {
+        Pending,
+        Approved,
+        Denied,
+        Expired
+    }
+
+    private sealed record CloudLink(string Code, string VerificationUrl, string PollToken, int ExpiresInSeconds, int IntervalSeconds);
+    private sealed record CloudPoll(CloudLinkState State, CloudLogin? Login);
+    private sealed record CloudLogin(string Token, CloudAccount Account);
+    private sealed record CloudAccount(string DisplayName);
 
     /// <summary>A form with pictures (multipart/form-data).</summary>
     public static MultipartFormDataContent Form(IEnumerable<KeyValuePair<string, string>> fields, IEnumerable<KeyValuePair<string, Picture>> pictures)

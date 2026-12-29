@@ -17,7 +17,7 @@ public sealed class CoreTests : IDisposable
         using (var app = _place.Start())
         {
             Assert.False(app.IsConnected);
-            var connecting = app.ConnectAsync(" family.example.com/ ", start => shown = start, default);
+            var connecting = app.ConnectAsync(" family.example.com/ ", FamilyHost.Own, start => shown = start, default);
             await TestPlace.Until(() => _place.Server.Asked.Any(item => item.Path == "device/poll"));
             Assert.Equal("BERG-2026", shown!.UserCode);
             Assert.False(connecting.IsCompleted);
@@ -38,6 +38,30 @@ public sealed class CoreTests : IDisposable
         Assert.NotNull(again.Family.LastAnswer);
         await Assert.ThrowsAsync<HttpRequestException>(() => again.Family.CheckAsync(301, true));
         await again.Family.StopAsync();
+    }
+
+    [Fact]
+    public async Task In_MatCloud_the_family_is_the_same_and_the_sign_in_is_the_one_of_MatCloud()
+    {
+        using var app = _place.Start();
+        _place.Server.KnowsMatFamily = false;
+        var unknown = await Assert.ThrowsAsync<FamilyException>(() => app.ConnectAsync("matcloud.info", FamilyHost.Cloud, _ => { }, default));
+        Assert.Contains("MatCloud", unknown.Message);
+        _place.Server.KnowsMatFamily = true;
+        _place.Server.IsDenied = true;
+        await Assert.ThrowsAsync<FamilyException>(() => app.ConnectAsync("matcloud.info", FamilyHost.Cloud, _ => { }, default));
+        _place.Server.IsDenied = false;
+        Assert.False(app.IsConnected);
+
+        _place.Server.Confirm();
+        DeviceStart? shown = null;
+        await app.ConnectAsync("matcloud.info", FamilyHost.Cloud, start => shown = start, default);
+        Assert.Equal("BERG-2026", shown!.UserCode);
+        Assert.Equal((FamilyClient.CloudAddress, FamilyHost.Cloud, "Anna Berg"), (app.Settings.Read().Server, app.Settings.Read().Host, app.Settings.Read().AccountName));
+        await TestPlace.Until(() => app.Family.Circle?.Name == "Familie Berg");
+        await app.DisconnectAsync(default);
+        Assert.Contains(_place.Server.Asked, item => item.Path == "devices/logout");
+        Assert.DoesNotContain(_place.Server.Asked, item => item.Path.StartsWith("device/", StringComparison.Ordinal));
     }
 
     [Fact]

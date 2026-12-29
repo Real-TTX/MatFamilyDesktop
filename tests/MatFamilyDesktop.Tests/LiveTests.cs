@@ -7,7 +7,7 @@ namespace MatFamilyDesktop.Tests;
 
 /// <summary>
 /// Everything the program asks, against a real TEST MatFamily: MATFAMILY_SERVER and MATFAMILY_TOKEN, for what another computer sees also MATFAMILY_OTHER_TOKEN
-/// (MatFamily: scripts/test-token.mjs). Works in a circle of its own and deletes it afterwards.
+/// (MatFamily: scripts/test-token.mjs). MATFAMILY_HOST=cloud: the server is a MatCloud, the tokens those of devices of the app "family". Works in a circle of its own and deletes it afterwards.
 /// </summary>
 public sealed class LiveTests : IDisposable
 {
@@ -28,7 +28,7 @@ public sealed class LiveTests : IDisposable
         var paths = new AppPaths(Path.Combine(_root, name)) { IsSeparate = true };
         Directory.CreateDirectory(paths.DataFolder);
         new TokenStore(paths).Save(token);
-        new JsonFile<AppSettings>(paths.SettingsFile).Update(settings => settings with { Server = Environment.GetEnvironmentVariable("MATFAMILY_SERVER")! });
+        new JsonFile<AppSettings>(paths.SettingsFile).Update(settings => settings with { Server = Environment.GetEnvironmentVariable("MATFAMILY_SERVER")!, Host = Environment.GetEnvironmentVariable("MATFAMILY_HOST") == "cloud" ? FamilyHost.Cloud : FamilyHost.Own });
         return new MatFamilyApp(paths, "0.1.0");
     }
 

@@ -8,7 +8,8 @@ Guidance for working in this repository. Keep it in sync with the code.
 The name people see is **MatFamily**; "Desktop" appears only in About and in the name of the repository. Bundle `info.schmoldt.matfamily.desktop`, device client `matfamily-desktop`, accent `#b0506e`.
 
 Stack: .NET 10, C#, **Avalonia 11.3** without XAML, with **MatDesktop** (`src/MatFamilyDesktop/MatDesktop` and `src/MatFamilyDesktop.Core/MatDesktop`, copies from MatDesign: never edit), SkiaSharp 2.88.
-The interface is `/api/apps/v1` (MatFamily: `docs/APP-API.md`); a change of it begins there.
+The interface is `/api/apps/v1` (MatFamily: `docs/APP-API.md`); a change of it begins there. In MatCloud (`FamilyHost.Cloud`) the same calls are at `/api/v1/family` and the sign-in is
+MatCloud's own; `FamilyClient` is the only place that knows the difference. `LiveTests` take both (`MATFAMILY_HOST=cloud`).
 
 ## Build, run, test
 

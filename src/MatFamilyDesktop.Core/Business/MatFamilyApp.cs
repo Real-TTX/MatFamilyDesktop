@@ -39,19 +39,19 @@ public sealed class MatFamilyApp : IDisposable
 
     public ILogger<T> LogFor<T>() => _logs.CreateLogger<T>();
 
-    internal FamilyClient Client() => Settings.Read().Server is { Length: > 0 } server && _token is { } token
-        ? new FamilyClient(_http, server, token) : throw new NotConnectedException();
+    internal FamilyClient Client() => Settings.Read() is { Server.Length: > 0 } settings && _token is { } token
+        ? new FamilyClient(_http, settings.Server, settings.Host, token) : throw new NotConnectedException();
 
     /// <summary>Connects this computer: <paramref name="show"/> gets the address to open and the code to compare, then the person decides in the browser.</summary>
-    public async Task ConnectAsync(string server, Action<DeviceStart> show, CancellationToken cancellationToken)
+    public async Task ConnectAsync(string server, FamilyHost host, Action<DeviceStart> show, CancellationToken cancellationToken)
     {
         server = FamilyClient.Normalize(server);
-        var client = new FamilyClient(_http, server, null);
-        var start = await client.StartAsync(ComputerName, cancellationToken);
+        var client = new FamilyClient(_http, server, host, null);
+        var start = await client.StartAsync(ComputerName, Version, cancellationToken);
         show(start);
         DeviceKey? key;
         while ((key = await client.PollAsync(start.DeviceCode, cancellationToken)) is null) await Task.Delay(TimeSpan.FromSeconds(Math.Max(1, start.Interval)), Time, cancellationToken);
-        var me = await new FamilyClient(_http, server, key.Token).SendAsync<Me>(HttpMethod.Get, "me", null, cancellationToken);
+        var me = await new FamilyClient(_http, server, host, key.Token).SendAsync<Me>(HttpMethod.Get, "me", null, cancellationToken);
         await Family.StopAsync();
         // Another person or another server: nothing of the one before may show up.
         var before = Settings.Read();
@@ -62,7 +62,7 @@ public sealed class MatFamilyApp : IDisposable
         }
         _tokens.Save(key.Token);
         _token = key.Token;
-        Settings.Update(settings => settings with { Server = server, Account = me.Person.Email, AccountName = me.Person.Name });
+        Settings.Update(settings => settings with { Server = server, Host = host, Account = me.Person.Email, AccountName = me.Person.Name });
         Family.Start();
     }
 
@@ -75,7 +75,7 @@ public sealed class MatFamilyApp : IDisposable
         _tokens.Delete();
         _token = null;
         Kept.Clear();
-        Settings.Update(settings => settings with { Server = "", Account = "", AccountName = "", Circle = 0 });
+        Settings.Update(settings => settings with { Server = "", Host = FamilyHost.Own, Account = "", AccountName = "", Circle = 0 });
         Family.Start();
     }
 
