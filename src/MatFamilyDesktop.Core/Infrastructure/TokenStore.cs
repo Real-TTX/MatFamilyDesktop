@@ -50,6 +50,9 @@ public sealed class TokenStore(AppPaths paths)
         catch (Exception exception) when (exception is CryptographicException or IOException or UnauthorizedAccessException) { return null; }
     }
 
+    /// <summary>Linux: it is there, but in a closed keyring: a computer that signs in without a password has one. Never asks for its password.</summary>
+    public bool IsLocked => OperatingSystem.IsLinux() && !paths.IsSeparate && Business.LinuxApp.IsSecretLocked(Service, Environment.UserName);
+
     public void Delete()
     {
         if (OperatingSystem.IsLinux() && !paths.IsSeparate) Business.LinuxApp.DeleteSecret(Service, Environment.UserName);

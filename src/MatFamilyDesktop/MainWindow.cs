@@ -287,6 +287,7 @@ internal sealed class ServerLine : Button
         FamilyState.Connected => ("Mat.Success", T("Verbunden", "Connected")),
         FamilyState.Connecting => ("Mat.TextFaint", T("Verbindet …", "Connecting …")),
         FamilyState.Away => ("Mat.Warning", T("Nicht erreichbar", "Not reachable")),
+        FamilyState.Locked => ("Mat.Warning", T("Schlüsselbund gesperrt", "Keyring locked")),
         FamilyState.SignedOut => ("Mat.Danger", T("Abgemeldet", "Signed out")),
         _ => ("Mat.TextFaint", T("Nicht verbunden", "Not connected"))
     };

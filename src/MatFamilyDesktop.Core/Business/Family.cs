@@ -15,7 +15,9 @@ public enum FamilyState
     /// <summary>The server does not answer; the last answers are shown.</summary>
     Away,
     /// <summary>The server does not know this computer any more.</summary>
-    SignedOut
+    SignedOut,
+    /// <summary>Linux: the token lies in a closed keyring; the last answers are shown.</summary>
+    Locked
 }
 
 /// <summary>A question to the server whose last answer is kept.</summary>
@@ -83,6 +85,7 @@ public sealed class Family(MatFamilyApp app) : IDisposable
         {
             try
             {
+                await app.OpenKeyringAsync(() => Become(FamilyState.Locked), cancellationToken);
                 await RefreshAsync(cancellationToken);
                 await app.Client().ListenAsync(() =>
                 {
@@ -148,6 +151,7 @@ public sealed class Family(MatFamilyApp app) : IDisposable
         Become(exception switch
         {
             FamilyException { IsSignedOut: true } => FamilyState.SignedOut,
+            NotConnectedException { IsKeyringLocked: true } => FamilyState.Locked,
             NotConnectedException => FamilyState.NotConnected,
             null or FamilyException => FamilyState.Connected,
             _ => FamilyState.Away

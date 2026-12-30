@@ -48,7 +48,7 @@ internal sealed class TrayIcon : IDisposable
         {
             FamilyState.NotConnected => MatState.NotSetUp,
             FamilyState.SignedOut => MatState.Custom(words, "--mat-danger", MatStateMark.Cross),
-            FamilyState.Away => MatState.Custom(words, "--mat-warning", MatStateMark.Ring),
+            FamilyState.Away or FamilyState.Locked => MatState.Custom(words, "--mat-warning", MatStateMark.Ring),
             _ => MatState.Custom(words, "--mat-success", MatStateMark.None)
         };
         _menu.ClearOwn();

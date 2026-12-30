@@ -94,6 +94,7 @@ internal sealed class WaitPage : Page
 
     private void Show() => Frame.Body = Family.State == FamilyState.Away
         ? new MatEmptyState("server", T("MatFamily ist nicht erreichbar", "MatFamily cannot be reached"), T("Prüfe, ob dieser Computer im Netz ist.", "Check whether this computer is online."), Ui.Button("refresh", T("Noch einmal versuchen", "Try again"), () => Run(() => Family.RefreshAsync(Left)), isPrimary: true))
+        : Family.State == FamilyState.Locked ? new MatEmptyState("key", T("Der Schlüsselbund ist gesperrt", "The keyring is locked"), T("Starte MatFamily neu und gib sein Kennwort ein.", "Restart MatFamily and enter its password."), null)
         : new ProgressBar { IsIndeterminate = true, Width = 180, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }.Named(T("Wird geladen", "Loading"));
 }
 

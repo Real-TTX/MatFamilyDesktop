@@ -34,9 +34,9 @@ internal abstract class Page : UserControl
     /// <summary>The connection, the person or the circle is another one.</summary>
     public virtual void Refresh()
     {
-        if (Family.State == FamilyState.Away)
+        if (Family.State is FamilyState.Away or FamilyState.Locked)
         {
-            var words = Family.LastAnswer is { } last ? F("Keine Verbindung zu MatFamily. Stand: {0}.", "No connection to MatFamily. As of: {0}.", Words.When(last)) : T("MatFamily ist gerade nicht erreichbar.", "MatFamily cannot be reached right now.");
+            var words = Family.State == FamilyState.Locked ? new NotConnectedException(isKeyringLocked: true).Message : Family.LastAnswer is { } last ? F("Keine Verbindung zu MatFamily. Stand: {0}.", "No connection to MatFamily. As of: {0}.", Words.When(last)) : T("MatFamily ist gerade nicht erreichbar.", "MatFamily cannot be reached right now.");
             if (_saysAway || !Frame.Message.HasMessage) Frame.Message.Show(words, MatInfoSeverity.Warning);
             _saysAway = true;
         }
@@ -76,6 +76,8 @@ internal abstract class Page : UserControl
         {
             if (!isAsking) Frame.Message.Show(T("MatFamily ist gerade nicht erreichbar.", "MatFamily cannot be reached right now."), MatInfoSeverity.Error);
         }
+        // Refresh says it, and takes it back.
+        catch (NotConnectedException exception) when (isAsking && exception.IsKeyringLocked) { }
         // The window sends the person to the sign-in.
         catch (FamilyException exception) when (exception.IsSignedOut) { }
         catch (FormException exception) { Fields.ShowError(exception.Field, exception.Message); }
