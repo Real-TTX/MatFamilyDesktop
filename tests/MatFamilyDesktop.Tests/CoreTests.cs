@@ -146,6 +146,18 @@ public sealed class CoreTests : IDisposable
         await app.Family.StopAsync();
     }
 
+    [Fact]
+    public async Task Somebody_reading_the_settings_does_not_keep_them_from_being_written()
+    {
+        using var app = _place.Start();
+        app.Settings.Update(settings => settings with { Theme = "dark" });
+        var reader = new FileStream(app.Paths.SettingsFile, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var closing = Task.Run(async () => { await Task.Delay(120); reader.Dispose(); });
+        app.Settings.Update(settings => settings with { Theme = "light" });
+        await closing;
+        Assert.Contains("light", File.ReadAllText(app.Paths.SettingsFile));
+    }
+
     [Theory]
     [InlineData("FREQ=DAILY"), InlineData("FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,TH"), InlineData("FREQ=MONTHLY;X-BYWEEKDAY=1;UNTIL=20271231"), InlineData("FREQ=YEARLY")]
     public void A_rule_is_written_as_it_was_read(string text) => Assert.Equal(text, Rule.Parse(text)!.Text);
